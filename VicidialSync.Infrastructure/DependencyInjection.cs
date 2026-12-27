@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using VicidialSync.Application.Abstracciones;
 using VicidialSync.Application.Cargas;
 using VicidialSync.Infrastructure.BaseDatos;
+using VicidialSync.Infrastructure.Notificaciones;
 using VicidialSync.Infrastructure.Vicidial;
 
 namespace VicidialSync.Infrastructure
@@ -15,7 +16,9 @@ namespace VicidialSync.Infrastructure
             services.AddSingleton<IOrigenVicidial, OrigenMariaDb>();
             services.AddSingleton<IDestinoCargas, DestinoSqlServer>();
             services.AddSingleton<IControlCargas, ControlSqlServer>();
+            services.AddSingleton<INotificador, NotificadorCorreo>();
             services.AddSingleton<CargaVicidialService>();
+            services.AddSingleton<CorridaNocturnaService>();
             return services;
         }
     }

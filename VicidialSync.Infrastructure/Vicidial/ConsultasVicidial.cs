@@ -14,6 +14,18 @@ namespace VicidialSync.Infrastructure.Vicidial
             CAST(called_count AS SIGNED) AS called_count
             """;
 
+        private const string ColumnasAgentLog = """
+            CAST(agent_log_id AS SIGNED) AS agent_log_id, user, server_ip, event_time,
+            CAST(lead_id AS SIGNED) AS lead_id, campaign_id,
+            CAST(pause_epoch AS SIGNED) AS pause_epoch, CAST(pause_sec AS SIGNED) AS pause_sec,
+            CAST(wait_epoch AS SIGNED) AS wait_epoch, CAST(wait_sec AS SIGNED) AS wait_sec,
+            CAST(talk_epoch AS SIGNED) AS talk_epoch, CAST(talk_sec AS SIGNED) AS talk_sec,
+            CAST(dispo_epoch AS SIGNED) AS dispo_epoch, CAST(dispo_sec AS SIGNED) AS dispo_sec,
+            status, user_group, comments, sub_status,
+            CAST(dead_epoch AS SIGNED) AS dead_epoch, CAST(dead_sec AS SIGNED) AS dead_sec,
+            processed, uniqueid, pause_type
+            """;
+
         private static readonly Dictionary<string, ConsultaVicidial> Consultas = new()
         {
             [TablaVicidial.PauseCodes.Nombre] = new("dbo.TBL_STG_PAUSE_CODES_VICIDIAL", """
@@ -22,17 +34,13 @@ namespace VicidialSync.Infrastructure.Vicidial
                   FROM vicidial_pause_codes
                 """),
 
-            [TablaVicidial.AgentLog.Nombre] = new("dbo.TBL_STG_AGENT_LOG_VICIDIAL", """
-                SELECT 1 AS ORIGEN, CAST(agent_log_id AS SIGNED) AS agent_log_id, user, server_ip, event_time,
-                       CAST(lead_id AS SIGNED) AS lead_id, campaign_id,
-                       CAST(pause_epoch AS SIGNED) AS pause_epoch, CAST(pause_sec AS SIGNED) AS pause_sec,
-                       CAST(wait_epoch AS SIGNED) AS wait_epoch, CAST(wait_sec AS SIGNED) AS wait_sec,
-                       CAST(talk_epoch AS SIGNED) AS talk_epoch, CAST(talk_sec AS SIGNED) AS talk_sec,
-                       CAST(dispo_epoch AS SIGNED) AS dispo_epoch, CAST(dispo_sec AS SIGNED) AS dispo_sec,
-                       status, user_group, comments, sub_status,
-                       CAST(dead_epoch AS SIGNED) AS dead_epoch, CAST(dead_sec AS SIGNED) AS dead_sec,
-                       processed, uniqueid, pause_type
+            [TablaVicidial.AgentLog.Nombre] = new("dbo.TBL_STG_AGENT_LOG_VICIDIAL", $"""
+                SELECT 1 AS ORIGEN, {ColumnasAgentLog}
                   FROM vicidial_agent_log
+                 WHERE event_time >= @desde AND event_time < @hasta
+                UNION ALL
+                SELECT 2 AS ORIGEN, {ColumnasAgentLog}
+                  FROM vicidial_agent_log_archive
                  WHERE event_time >= @desde AND event_time < @hasta
                 """),
 

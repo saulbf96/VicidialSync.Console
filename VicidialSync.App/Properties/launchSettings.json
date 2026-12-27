@@ -1,5 +1,12 @@
 {
   "profiles": {
+    "Nocturna local": {
+      "commandName": "Project",
+      "commandLineArgs": "--nocturna",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    },
     "Inicial 205": {
       "commandName": "Project",
       "commandLineArgs": "--inicial --destino Sql205",
