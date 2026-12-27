@@ -6,8 +6,17 @@ using System.Globalization;
 using VicidialSync.Application.Cargas;
 using VicidialSync.Infrastructure;
 using VicidialSync.Infrastructure.BaseDatos;
+using VicidialSync.Infrastructure.Notificaciones;
 
-var carpetaLogs = Path.Combine(AppContext.BaseDirectory, "logs");
+// Carpeta de logs: Logs:Carpeta del appsettings (en servidor E:\Logs_Apps\VicidialSync); si no viene, logs junto al .exe.
+var configuracionInicial = new ConfigurationBuilder()
+    .SetBasePath(AppContext.BaseDirectory)
+    .AddJsonFile("appsettings.json", optional: true)
+    .AddEnvironmentVariables()
+    .Build();
+var carpetaLogs = configuracionInicial["Logs:Carpeta"];
+if (string.IsNullOrWhiteSpace(carpetaLogs))
+    carpetaLogs = Path.Combine(AppContext.BaseDirectory, "logs");
 
 Log.Logger = new LoggerConfiguration()
     .WriteTo.Console()
@@ -34,6 +43,7 @@ try
 
     builder.Services.AddSerilog();
     builder.Services.AddInfraestructura(cadenaSqlServer, cadenaMariaDb);
+    builder.Services.Configure<CorreoOptions>(builder.Configuration.GetSection(CorreoOptions.Seccion));
 
     using var host = builder.Build();
 
@@ -47,15 +57,28 @@ try
     }
 
     var cargas = host.Services.GetRequiredService<CargaVicidialService>();
+    var fechaInicioCarga = builder.Configuration.GetValue("Carga:FechaInicio", new DateTime(2026, 11, 1));
+
+    // Corrida de cada noche (Programador de tareas): --nocturna [minutosPorBloque]
+    // La primera vez hace la carga inicial desde Carga:FechaInicio; después trae el día vencido con Carga:MargenDias de relectura.
+    var posicionNocturna = Array.IndexOf(args, "--nocturna");
+    if (posicionNocturna >= 0)
+    {
+        var margenDias = builder.Configuration.GetValue("Carga:MargenDias", 2);
+        var minutos = LeerMinutos(args, posicionNocturna + 1);
+
+        var ok = await host.Services.GetRequiredService<CorridaNocturnaService>().EjecutarAsync(fechaInicioCarga, margenDias, minutos);
+        Log.Information("Corrida nocturna terminada: {Resultado}", ok ? "OK" : "CON ERRORES");
+        return ok ? 0 : 1;
+    }
 
     // Carga inicial reanudable: --inicial [minutosPorBloque]
     var posicionInicial = Array.IndexOf(args, "--inicial");
     if (posicionInicial >= 0)
     {
-        var fechaInicio = builder.Configuration.GetValue("Carga:FechaInicio", new DateTime(2026, 11, 1));
         var minutos = LeerMinutos(args, posicionInicial + 1);
 
-        var ok = await cargas.CargaInicialAsync(fechaInicio, minutos);
+        var ok = await cargas.CargaInicialAsync(fechaInicioCarga, minutos);
         return ok ? 0 : 1;
     }
 
@@ -73,7 +96,7 @@ try
         return ok ? 0 : 1;
     }
 
-    Log.Warning("Sin opción. Use --migrar, --inicial [minutos] o --cargar <desde> <hasta> [minutos].");
+    Log.Warning("Sin opción. Use --migrar, --nocturna [minutos], --inicial [minutos] o --cargar <desde> <hasta> [minutos].");
     return 0; // 0 = ok para el Programador de tareas
 }
 catch (Exception ex)

@@ -85,6 +85,58 @@ namespace VicidialSync.Tests.Cargas
             Assert.Equal(Hoy, control.Estados[TablaVicidial.CarrierLog.Nombre].FechaHastaCargada);
         }
 
+        [Fact]
+        public async Task Nocturna_sin_control_hace_la_inicial_desde_fecha_inicio()
+        {
+            var (servicio, origen, control) = Crear();
+
+            var ok = (await servicio.CargaNocturnaAsync(Inicio, 2, 1440)).Ok;
+
+            Assert.True(ok);
+            var lecturasLog = origen.Lecturas.Where(l => l.Tabla == TablaVicidial.Log).ToList();
+            Assert.Equal(Inicio, lecturasLog[0].Desde);
+            Assert.Equal(Hoy, lecturasLog[^1].Hasta);
+            Assert.All(control.Bitacora.Values, b => Assert.Equal(TipoCarga.Inicial, b.Tipo));
+            Assert.Equal(Hoy, control.Estados[TablaVicidial.CarrierLog.Nombre].FechaHastaCargada);
+        }
+
+        [Fact]
+        public async Task Nocturna_con_inicial_completa_trae_dia_vencido_con_margen()
+        {
+            var (servicio, origen, control) = Crear();
+            var ayer = Hoy.AddDays(-1);
+            foreach (var tabla in TablaVicidial.Todas)
+                control.Estados[tabla.Nombre] = new EstadoControl(true, ayer);
+
+            var ok = (await servicio.CargaNocturnaAsync(Inicio, 2, 1440)).Ok;
+
+            Assert.True(ok);
+            var lecturasLog = origen.Lecturas.Where(l => l.Tabla == TablaVicidial.Log).ToList();
+            Assert.Equal(3, lecturasLog.Count);
+            Assert.Equal(ayer.AddDays(-2), lecturasLog[0].Desde);
+            Assert.Equal(Hoy, lecturasLog[^1].Hasta);
+            Assert.Single(origen.Lecturas, l => l.Tabla == TablaVicidial.PauseCodes);
+            Assert.All(control.Bitacora.Values, b => Assert.Equal(TipoCarga.Nocturna, b.Tipo));
+            foreach (var tabla in TablaVicidial.Todas.Where(t => t.PorFecha))
+                Assert.Equal(new EstadoControl(true, Hoy), control.Estados[tabla.Nombre]);
+        }
+
+        [Fact]
+        public async Task Nocturna_que_falla_no_regresa_la_marca_ni_quita_la_inicial()
+        {
+            var (servicio, origen, control) = Crear();
+            var ayer = Hoy.AddDays(-1);
+            foreach (var tabla in TablaVicidial.Todas)
+                control.Estados[tabla.Nombre] = new EstadoControl(true, ayer);
+            origen.FallarEn = (TablaVicidial.CarrierLog, ayer);
+
+            var ok = (await servicio.CargaNocturnaAsync(Inicio, 2, 1440)).Ok;
+
+            Assert.False(ok);
+            Assert.Equal(new EstadoControl(true, ayer), control.Estados[TablaVicidial.CarrierLog.Nombre]);
+            Assert.Equal(new EstadoControl(true, Hoy), control.Estados[TablaVicidial.Log.Nombre]);
+        }
+
         private static (CargaVicidialService, OrigenFalso, ControlFalso) Crear()
         {
             var origen = new OrigenFalso();
@@ -128,7 +180,7 @@ namespace VicidialSync.Tests.Cargas
         private sealed class ControlFalso : IControlCargas
         {
             public Dictionary<string, EstadoControl> Estados { get; } = [];
-            public Dictionary<long, (TablaVicidial Tabla, string Estado)> Bitacora { get; } = [];
+            public Dictionary<long, (TablaVicidial Tabla, string Tipo, string Estado)> Bitacora { get; } = [];
 
             public Task<EstadoControl> LeerAsync(TablaVicidial tabla, CancellationToken ct) =>
                 Task.FromResult(Estados.TryGetValue(tabla.Nombre, out var e) ? e : new EstadoControl(false, null));
@@ -142,13 +194,13 @@ namespace VicidialSync.Tests.Cargas
             public Task<long> AbrirBitacoraAsync(Guid idCorrida, TablaVicidial tabla, string tipoCarga, DateTime? desde, DateTime? hasta, CancellationToken ct)
             {
                 var id = Bitacora.Count + 1L;
-                Bitacora[id] = (tabla, "EN_PROCESO");
+                Bitacora[id] = (tabla, tipoCarga, "EN_PROCESO");
                 return Task.FromResult(id);
             }
 
             public Task CerrarBitacoraAsync(long idBitacora, string estado, ResultadoBloque totales, DateTime? hasta, string? mensaje, CancellationToken ct)
             {
-                Bitacora[idBitacora] = (Bitacora[idBitacora].Tabla, estado);
+                Bitacora[idBitacora] = (Bitacora[idBitacora].Tabla, Bitacora[idBitacora].Tipo, estado);
                 return Task.CompletedTask;
             }
         }
